@@ -186,13 +186,14 @@
     loadProgress();
     matchMember(ident);
 
+    const sn = (u.identities || []).find(i => i.provider === PROVIDER);
     const rows = [
-      ['sub (member ID)', ident.id || meta.sub || meta.provider_id || '(not shown)'],
+      ['sub (member ID)', sn ? ((sn.identity_data && sn.identity_data.sub) || sn.id) : '(none: this sign-in did not come from ServiceNow)'],
       ['email', u.email || meta.email || ''],
       ['email_verified', String(meta.email_verified ?? '')],
       ['name', meta.full_name || meta.name || ''],
       ['locale', meta.locale || ''],
-      ['provider', ident.provider || PROVIDER],
+      ['provider (this sign-in)', ident.provider === PROVIDER ? 'ServiceNow' : (ident.provider || '')],
       ['linked sign-ins', (u.identities || []).map(i => i.provider === PROVIDER ? 'ServiceNow' : i.provider).join(', ') || '(none)'],
       ['vendor user ID', u.id],
     ];

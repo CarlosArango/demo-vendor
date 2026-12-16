@@ -10,6 +10,9 @@ create table if not exists public.course_progress (
 
 alter table public.course_progress enable row level security;
 
+-- Newer Supabase projects do not grant table access to the API roles by default.
+grant select, insert, delete on public.course_progress to authenticated;
+
 create policy "read own progress"   on public.course_progress for select to authenticated using ((select auth.uid()) = user_id);
 create policy "insert own progress" on public.course_progress for insert to authenticated with check ((select auth.uid()) = user_id);
 create policy "delete own progress" on public.course_progress for delete to authenticated using ((select auth.uid()) = user_id);

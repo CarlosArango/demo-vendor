@@ -22,3 +22,9 @@ The vendor can also have its own accounts, to test what happens when a member wh
 - Add the Vercel URL (and `http://localhost:3000/**`) to Authentication > URL Configuration > Redirect URLs, so the confirmation link can come back to the page.
 - Linking: Supabase links a new sign-in to an existing user with the same email automatically. If the email/password account was never confirmed, Supabase removes that unconfirmed identity when it links (protection against account takeover). The signed-in page shows "linked sign-ins" so you can see the result.
 - Use fake or test emails only.
+
+## Course modules (prove it's the same person)
+Each course has 3 modules with a checkbox. Ticks are saved per vendor user in the Supabase table `course_progress`.
+- Setup once: run `supabase/course_progress.sql` in Supabase > SQL Editor (table + row-level security: each user sees only their own rows).
+- Test: sign in, tick some modules, sign out, sign in again (with ServiceNow or with email). If the same ticks show, the vendor recognised the same person. A different ServiceNow user, or a changed `sub`, shows an empty course.
+- Check in Supabase > Table Editor > course_progress: `user_id` is the vendor user ID shown on the page.

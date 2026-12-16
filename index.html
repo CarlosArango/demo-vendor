@@ -22,6 +22,11 @@
   .course.highlight { border-color:var(--brand); box-shadow:0 0 0 3px rgba(11,110,79,.12); }
   .bar { height:6px; background:var(--line); border-radius:3px; width:160px; overflow:hidden; }
   .bar i { display:block; height:100%; background:var(--brand); }
+  .course { flex-wrap:wrap; }
+  .modules { flex-basis:100%; margin-top:10px; }
+  .mod { display:flex; align-items:center; gap:8px; font-size:14px; padding:4px 0; font-weight:400; margin:0; cursor:pointer; }
+  .mod input { width:auto; }
+  .mod small { color:var(--muted); }
   table { width:100%; border-collapse:collapse; font-size:14px; margin-top:8px; }
   td { padding:8px 6px; border-top:1px solid var(--line); vertical-align:top; word-break:break-all; }
   td:first-child { color:var(--muted); width:150px; word-break:normal; }
@@ -117,8 +122,16 @@
   // -----------------------------------------------------------
 
   const COURSES = [
-    { id: 'activity-leader', name: 'Activity Leader', progress: 0 },
-    { id: 'respect-workplace', name: 'Respect in the Workplace', progress: 40 },
+    { id: 'activity-leader', name: 'Activity Leader', modules: [
+      { id: 'm1', name: 'Module 1: Planning a safe activity' },
+      { id: 'm2', name: 'Module 2: Leading the group' },
+      { id: 'm3', name: 'Module 3: After the activity' },
+    ] },
+    { id: 'respect-workplace', name: 'Respect in the Workplace', modules: [
+      { id: 'm1', name: 'Module 1: What respect looks like' },
+      { id: 'm2', name: 'Module 2: Recognizing bullying and harassment' },
+      { id: 'm3', name: 'Module 3: How to respond' },
+    ] },
   ];
 
   const $ = (id) => document.getElementById(id);
@@ -169,10 +182,7 @@
     const ident = (u.identities || []).find(i => i.provider === PROVIDER) || (u.identities || [])[0] || {};
     $('hello').textContent = 'Welcome, ' + (meta.full_name || meta.name || u.email || 'member');
 
-    $('courses').innerHTML = COURSES.map(c =>
-      '<div class="course' + (c.id === wantedCourse ? ' highlight' : '') + '">' +
-      '<div><strong>' + c.name + '</strong>' + (c.id === wantedCourse ? '<div class="steps">Opened from your ServiceNow link</div>' : '') + '</div>' +
-      '<div class="bar"><i style="width:' + c.progress + '%"></i></div></div>').join('');
+    loadProgress();
 
     const rows = [
       ['sub (member ID)', ident.id || meta.sub || meta.provider_id || '(not shown)'],
@@ -188,6 +198,50 @@
   }
 
   $('loginBtn').onclick = login;
+
+  // ---- Course progress, saved per vendor user (table course_progress, see supabase/course_progress.sql) ----
+  let done = new Map(); // 'course/module' -> completed_at
+
+  async function loadProgress() {
+    const { data, error } = await supabase.from('course_progress').select('course_id, module_id, completed_at');
+    if (error) {
+      $('courses').innerHTML = '<p class="err">Could not load progress: ' + error.message.replace(/</g,'&lt;') +
+        '. Did you run supabase/course_progress.sql?</p>';
+      return;
+    }
+    done = new Map(data.map(r => [r.course_id + '/' + r.module_id, r.completed_at]));
+    renderCourses();
+  }
+
+  function renderCourses() {
+    $('courses').innerHTML = COURSES.map(c => {
+      const n = c.modules.filter(m => done.has(c.id + '/' + m.id)).length;
+      const pct = Math.round(100 * n / c.modules.length);
+      return '<div class="course' + (c.id === wantedCourse ? ' highlight' : '') + '">' +
+        '<div><strong>' + c.name + '</strong> <span class="steps">' + n + ' of ' + c.modules.length + ' modules</span>' +
+        (c.id === wantedCourse ? '<div class="steps">Opened from your ServiceNow link</div>' : '') + '</div>' +
+        '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="modules">' + c.modules.map(m => {
+          const key = c.id + '/' + m.id, at = done.get(key);
+          return '<label class="mod"><input type="checkbox" data-c="' + c.id + '" data-m="' + m.id + '"' + (at ? ' checked' : '') + '> ' +
+            m.name + (at ? ' <small>completed ' + new Date(at).toLocaleString() + '</small>' : '') + '</label>';
+        }).join('') + '</div></div>';
+    }).join('');
+  }
+
+  $('courses').addEventListener('change', async (e) => {
+    const box = e.target;
+    if (!box.matches('input[type=checkbox]')) return;
+    box.disabled = true;
+    const row = { course_id: box.dataset.c, module_id: box.dataset.m };
+    const { error } = box.checked
+      ? await supabase.from('course_progress').insert(row)
+      : await supabase.from('course_progress').delete().match(row);
+    if (error) alertInline(error.message);
+    await loadProgress();
+  });
+
+  const alertInline = (text) => { $('courses').insertAdjacentHTML('afterbegin', '<p class="err">' + text.replace(/</g,'&lt;') + '</p>'); };
 
   // ---- Email + password (the vendor's own accounts) ----
   const msg = (id, text, cls) => { $(id).className = 'steps ' + (cls || ''); $(id).textContent = text; };

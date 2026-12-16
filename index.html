@@ -28,6 +28,14 @@
   .err { color:#b42318; }
   .hidden { display:none; }
   .steps { font-size:14px; color:var(--muted); }
+  .or { display:flex; align-items:center; gap:10px; color:var(--muted); font-size:13px; margin:22px 0 14px; }
+  .or::before, .or::after { content:''; flex:1; height:1px; background:var(--line); }
+  label { display:block; font-size:14px; font-weight:600; margin:12px 0 6px; }
+  input { font:inherit; width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; }
+  input:focus { outline:2px solid rgba(11,110,79,.35); border-color:var(--brand); }
+  .row { display:flex; gap:10px; align-items:center; margin-top:16px; flex-wrap:wrap; }
+  a { color:var(--brand); }
+  .ok { color:var(--brand); }
 </style>
 </head>
 <body>
@@ -43,13 +51,47 @@
     <p>This page plays the role of a training vendor (like Respect in Sport). It has no passwords of its own: members sign in with their ServiceNow account.</p>
     <button id="loginBtn">Sign in with ServiceNow</button>
     <p id="status" class="steps"></p>
+
+    <div class="or">or use a Demo Training Portal account</div>
+    <form id="pwLoginForm">
+      <label for="liEmail">Email</label>
+      <input id="liEmail" type="email" autocomplete="email" required>
+      <label for="liPass">Password</label>
+      <input id="liPass" type="password" autocomplete="current-password" required>
+      <div class="row">
+        <button type="submit" class="secondary">Sign in with email</button>
+        <span class="steps">No account? <a href="?view=signup" id="toSignup">Create one</a></span>
+      </div>
+      <p id="liMsg" class="steps"></p>
+    </form>
+  </section>
+
+  <!-- Sign up (vendor's own accounts, to test linking with ServiceNow SSO) -->
+  <section id="signUp" class="card hidden">
+    <h1>Create your account</h1>
+    <p>A Demo Training Portal account with its own password. Use it to test what happens when a member who already has a vendor account later signs in with ServiceNow. Use fake or test emails only.</p>
+    <form id="signUpForm">
+      <label for="suName">Full name</label>
+      <input id="suName" type="text" autocomplete="name" required>
+      <label for="suEmail">Email</label>
+      <input id="suEmail" type="email" autocomplete="email" required>
+      <label for="suPass">Password (at least 8 characters)</label>
+      <input id="suPass" type="password" autocomplete="new-password" minlength="8" required>
+      <label for="suPass2">Repeat password</label>
+      <input id="suPass2" type="password" autocomplete="new-password" minlength="8" required>
+      <div class="row">
+        <button type="submit">Create account</button>
+        <span class="steps">Already have one? <a href="./" id="toLogin">Sign in</a></span>
+      </div>
+      <p id="suMsg" class="steps"></p>
+    </form>
   </section>
 
   <!-- Signed in -->
   <section id="signedIn" class="hidden">
     <div class="card">
       <h1 id="hello">Welcome</h1>
-      <p>You signed in with your ServiceNow account. No second password.</p>
+      <p id="howSigned">You signed in with your ServiceNow account. No second password.</p>
       <div id="courses"></div>
     </div>
     <div class="card">
@@ -93,6 +135,7 @@
   const wantedCourse = sessionStorage.getItem('course');
 
   async function login() {
+    localStorage.setItem('lastMethod', 'sso');
     $('status').textContent = 'Sending you to ServiceNow...';
     const { error } = await supabase.auth.signInWithOAuth({
       provider: PROVIDER,
@@ -101,9 +144,14 @@
     if (error) { $('status').innerHTML = '<span class="err">' + error.message + '</span>'; }
   }
 
+  // Which method was used last on this browser (only to word the welcome text)
+  const lastMethod = () => localStorage.getItem('lastMethod') || 'sso';
+
   function render(session) {
     if (!session) {
-      hide('signedIn'); show('signedOut');
+      hide('signedIn');
+      if (params.get('view') === 'signup') { hide('signedOut'); show('signUp'); return; }
+      hide('signUp'); show('signedOut');
       // ?start=1 simulates the vendor's /start URL: go straight to ServiceNow, no click
       if (params.get('start') === '1' && !sessionStorage.getItem('autostarted')) {
         sessionStorage.setItem('autostarted', '1');
@@ -112,8 +160,11 @@
       return;
     }
     sessionStorage.removeItem('autostarted');
-    hide('signedOut'); show('signedIn');
+    hide('signedOut'); hide('signUp'); show('signedIn');
     const u = session.user;
+    $('howSigned').textContent = lastMethod() === 'password'
+      ? 'You signed in with your Demo Training Portal email and password.'
+      : 'You signed in with your ServiceNow account. No second password.';
     const meta = u.user_metadata || {};
     const ident = (u.identities || []).find(i => i.provider === PROVIDER) || (u.identities || [])[0] || {};
     $('hello').textContent = 'Welcome, ' + (meta.full_name || meta.name || u.email || 'member');
@@ -130,12 +181,43 @@
       ['name', meta.full_name || meta.name || ''],
       ['locale', meta.locale || ''],
       ['provider', ident.provider || PROVIDER],
+      ['linked sign-ins', (u.identities || []).map(i => i.provider === PROVIDER ? 'ServiceNow' : i.provider).join(', ') || '(none)'],
+      ['vendor user ID', u.id],
     ];
     $('claims').innerHTML = rows.map(r => '<tr><td>' + r[0] + '</td><td>' + String(r[1]).replace(/</g,'&lt;') + '</td></tr>').join('');
   }
 
   $('loginBtn').onclick = login;
-  $('logoutBtn').onclick = async () => { await supabase.auth.signOut(); sessionStorage.clear(); location.href = location.pathname; };
+
+  // ---- Email + password (the vendor's own accounts) ----
+  const msg = (id, text, cls) => { $(id).className = 'steps ' + (cls || ''); $(id).textContent = text; };
+
+  $('signUpForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const email = $('suEmail').value.trim(), pass = $('suPass').value;
+    if (pass !== $('suPass2').value) return msg('suMsg', 'The passwords do not match.', 'err');
+    msg('suMsg', 'Creating your account...');
+    localStorage.setItem('lastMethod', 'password');
+    const { data, error } = await supabase.auth.signUp({
+      email, password: pass,
+      options: { data: { full_name: $('suName').value.trim() }, emailRedirectTo: location.origin + location.pathname },
+    });
+    if (error) return msg('suMsg', error.message, 'err');
+    if (!data.session) {
+      // Supabase "Confirm email" is on: the user must click the link in the email first
+      msg('suMsg', 'Account created. Check your email and click the confirmation link, then sign in.', 'ok');
+    }
+    // With "Confirm email" off, Supabase signs the user in right away and render() shows the signed-in page.
+  };
+
+  $('pwLoginForm').onsubmit = async (e) => {
+    e.preventDefault();
+    msg('liMsg', 'Signing in...');
+    localStorage.setItem('lastMethod', 'password');
+    const { error } = await supabase.auth.signInWithPassword({ email: $('liEmail').value.trim(), password: $('liPass').value });
+    if (error) msg('liMsg', error.message, 'err');
+  };
+  $('logoutBtn').onclick = async () => { await supabase.auth.signOut(); sessionStorage.clear(); localStorage.removeItem('lastMethod'); location.href = location.pathname; };
 
   supabase.auth.onAuthStateChange((_e, session) => render(session));
   const { data } = await supabase.auth.getSession();

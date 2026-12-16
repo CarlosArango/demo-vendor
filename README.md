@@ -14,3 +14,11 @@ A one-page fake "training vendor" with real auth (Supabase) that signs members i
 - Click "Sign in with ServiceNow" → ServiceNow (already logged in, nothing to type) → back on the vendor page with your name, courses, and the claims received.
 - Seamless version (what members will see): open `http://localhost:3000/?start=1&course=activity-leader`. It goes straight to ServiceNow and back, and highlights the course. You can put this link in a ServiceNow portal widget or a plain link.
 - Show Supabase > Authentication > Users: the vendor created the account from the ServiceNow ID token.
+
+## Email and password accounts (sign up page)
+The vendor can also have its own accounts, to test what happens when a member who already has a vendor account signs in with ServiceNow for the first time.
+- Sign up page: `/?view=signup` (name, email, password). Sign in with email is on the main page, under the ServiceNow button.
+- Supabase: Authentication > Sign In / Providers > Email must be enabled. "Confirm email" on = the user must click the email link before signing in; off = signed in right away (easier for demos).
+- Add the Vercel URL (and `http://localhost:3000/**`) to Authentication > URL Configuration > Redirect URLs, so the confirmation link can come back to the page.
+- Linking: Supabase links a new sign-in to an existing user with the same email automatically. If the email/password account was never confirmed, Supabase removes that unconfirmed identity when it links (protection against account takeover). The signed-in page shows "linked sign-ins" so you can see the result.
+- Use fake or test emails only.

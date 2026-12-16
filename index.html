@@ -97,6 +97,7 @@
     <div class="card">
       <h1 id="hello">Welcome</h1>
       <p id="howSigned">You signed in with your ServiceNow account. No second password.</p>
+      <p id="memberMatch" class="steps"></p>
       <div id="courses"></div>
     </div>
     <div class="card">
@@ -183,6 +184,7 @@
     $('hello').textContent = 'Welcome, ' + (meta.full_name || meta.name || u.email || 'member');
 
     loadProgress();
+    matchMember(ident);
 
     const rows = [
       ['sub (member ID)', ident.id || meta.sub || meta.provider_id || '(not shown)'],
@@ -198,6 +200,16 @@
   }
 
   $('loginBtn').onclick = login;
+
+  // ---- Match the ServiceNow sub with the members pushed at registration (like Respect in Sport) ----
+  async function matchMember(ident) {
+    const sub = ident && ident.provider === PROVIDER ? (ident.identity_data && ident.identity_data.sub) || ident.id : null;
+    if (!sub) { msg('memberMatch', 'Signed in without ServiceNow: no Scouts membership number to match.'); return; }
+    const { data, error } = await supabase.from('scouts_members').select('membership_number, full_name').eq('membership_number', sub).maybeSingle();
+    if (error) return msg('memberMatch', 'Could not check members: ' + error.message + '. Did you run supabase/scouts_members.sql?', 'err');
+    if (data) msg('memberMatch', 'Matched Scouts member ' + data.membership_number + ' (' + data.full_name + ') from the registration list.', 'ok');
+    else msg('memberMatch', 'No Scouts member with number ' + sub + ' in the registration list. A real vendor would stop or ask for help here.', 'err');
+  }
 
   // ---- Course progress, saved per vendor user (table course_progress, see supabase/course_progress.sql) ----
   let done = new Map(); // 'course/module' -> completed_at
